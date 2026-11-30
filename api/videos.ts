@@ -12,7 +12,6 @@ const CHANNELS: Channel[] = [
   { handle: 'deepspacesparkle', name: 'Deep Space Sparkle', cat: 'painting' },
   { handle: 'redtedart', name: 'Red Ted Art', cat: 'paper' },
   { handle: 'EasyPeasyandFun', name: 'Easy Peasy and Fun', cat: 'paper' },
-  { handle: 'PinkStripeySocks', name: 'Pink Stripey Socks', cat: 'recycled' },
   { handle: 'JoNakashima', name: 'Jo Nakashima', cat: 'paper' },
   { handle: 'tadashimori', name: 'Tadashi Mori', cat: 'paper' },
   { handle: 'PaperKawaii', name: 'Paper Kawaii', cat: 'paper' },
@@ -20,7 +19,6 @@ const CHANNELS: Channel[] = [
   { handle: 'SoCraftastic', name: 'SoCraftastic', cat: 'paper' },
   { handle: 'MrBrownCanDraw', name: 'Mr. Brown Can Draw', cat: 'drawing' },
   { handle: 'robbiddulph', name: 'Rob Biddulph', cat: 'drawing' },
-  { handle: 'craftsbyamanda', name: 'Crafts by Amanda', cat: 'recycled' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -35,7 +33,7 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 }
 
 // Anything matching these is left out, to keep the feed gentle.
-const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama']
+const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students']
 
 const UA = 'Mozilla/5.0 (compatible; CraftyTube/1.0)'
 
