@@ -178,6 +178,18 @@ async function probe(handles: string[]) {
 
 export async function GET(request: Request) {
   const url = new URL(request.url)
+  const layout = url.searchParams.get('layout')
+  if (layout) {
+    // Grown-up debug: a slice of one item on the Videos and Shorts tabs, to keep the parser in step with YouTube.
+    const out: Record<string, string> = {}
+    for (const tab of ['videos', 'shorts']) {
+      const page = (await get(`https://www.youtube.com/@${layout}/${tab}?hl=en`)) || ''
+      const key = tab === 'videos' ? '"lockupViewModel":' : '"shortsLockupViewModel":'
+      const i = page.indexOf(key)
+      out[tab] = i < 0 ? `not found (${page.length} bytes, reel=${page.indexOf('reelItemRenderer')})` : page.slice(i, i + 5000)
+    }
+    return new Response(JSON.stringify(out, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+  }
   const probeList = url.searchParams.get('probe')
   if (probeList) {
     return new Response(JSON.stringify(await probe(probeList.split(',').map((h) => h.trim()).filter(Boolean)), null, 1), {
