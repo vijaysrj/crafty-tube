@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 type Video = {
   id: string
@@ -409,9 +409,6 @@ function Player({ v, fav, onFav, onClose, onPick, next }: { v: Video; fav: boole
     }
   }, [onClose])
 
-  // Privacy-enhanced embed: no cookies until play, no unrelated suggestions, no annotations.
-  const src = `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0&modestbranding=1&playsinline=1&iv_load_policy=3&fs=1&disablekb=0`
-
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/70 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label={v.title}>
       <div className="mx-auto flex min-h-full max-w-5xl items-start justify-center p-3 sm:items-center sm:p-6" style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
@@ -429,15 +426,7 @@ function Player({ v, fav, onFav, onClose, onPick, next }: { v: Video; fav: boole
           </div>
           <div className={v.short ? 'flex justify-center bg-ink' : 'bg-ink'}>
             <div className={v.short ? 'aspect-[9/16] w-full max-w-[380px] max-h-[75dvh]' : 'aspect-video w-full'}>
-              <iframe
-                key={v.id}
-                src={src}
-                title={v.title}
-                className="h-full w-full"
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
+              <SafePlayer key={v.id} v={v} onClose={onClose} onPick={onPick} next={next} />
             </div>
           </div>
           <div className="p-4 sm:p-5">
@@ -462,6 +451,121 @@ function Player({ v, fav, onFav, onClose, onPick, next }: { v: Video; fav: boole
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+// ---------- safe YouTube player ----------
+// Uses YouTube's privacy-enhanced player and covers it with our own screen whenever the
+// video is paused or finished, so YouTube's "more videos" suggestions never show.
+type YTPlayer = { playVideo: () => void; seekTo: (s: number, a: boolean) => void; getPlayerState: () => number; destroy: () => void }
+type YTNamespace = { Player: new (el: HTMLElement, opts: unknown) => YTPlayer }
+declare global {
+  interface Window {
+    YT?: YTNamespace
+    onYouTubeIframeAPIReady?: () => void
+  }
+}
+
+let ytReady: Promise<YTNamespace> | null = null
+function loadYT(): Promise<YTNamespace> {
+  if (window.YT?.Player) return Promise.resolve(window.YT)
+  if (!ytReady) {
+    ytReady = new Promise((resolve) => {
+      const prev = window.onYouTubeIframeAPIReady
+      window.onYouTubeIframeAPIReady = () => {
+        prev?.()
+        resolve(window.YT!)
+      }
+      const s = document.createElement('script')
+      s.src = 'https://www.youtube.com/iframe_api'
+      s.async = true
+      document.head.appendChild(s)
+    })
+  }
+  return ytReady
+}
+
+function SafePlayer({ v, onClose, onPick, next }: { v: Video; onClose: () => void; onPick: (v: Video) => void; next: Video[] }) {
+  const host = useRef<HTMLDivElement>(null)
+  const player = useRef<YTPlayer | null>(null)
+  const [state, setState] = useState<'ready' | 'playing' | 'paused' | 'ended'>('ready')
+
+  useEffect(() => {
+    let dead = false
+    let pauseTimer: number | undefined
+    loadYT().then((YT) => {
+      if (dead || !host.current) return
+      const el = document.createElement('div')
+      host.current.appendChild(el)
+      player.current = new YT.Player(el, {
+        host: 'https://www.youtube-nocookie.com',
+        videoId: v.id,
+        width: '100%',
+        height: '100%',
+        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 1, cc_load_policy: 0, origin: location.origin },
+        events: {
+          onStateChange: (e: { data: number }) => {
+            if (dead) return
+            window.clearTimeout(pauseTimer)
+            if (e.data === 1 || e.data === 3) setState('playing')
+            else if (e.data === 0) setState('ended')
+            // Wait a moment so dragging the progress bar does not flash the cover.
+            else if (e.data === 2) pauseTimer = window.setTimeout(() => player.current?.getPlayerState() === 2 && setState('paused'), 350)
+          },
+        },
+      })
+    })
+    return () => {
+      dead = true
+      window.clearTimeout(pauseTimer)
+      try {
+        player.current?.destroy()
+      } catch {
+        /* already gone */
+      }
+      player.current = null
+    }
+  }, [v.id])
+
+  const play = () => {
+    player.current?.playVideo()
+    setState('playing')
+  }
+  const replay = () => {
+    player.current?.seekTo(0, true)
+    play()
+  }
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
+      {/* Before the first play YouTube shows only its own play button, so leave it uncovered: phones need that tap. */}
+      {(state === 'paused' || state === 'ended') && (
+        <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-gradient-to-br from-sunny via-[#FFB36B] to-bubble p-4 text-center">
+          <img src={thumb(v.id)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+          {state === 'ended' ? (
+            <div className="relative">
+              <div className="text-5xl sm:text-6xl">🎉</div>
+              <p className="mt-1 text-2xl font-bold sm:text-3xl">All done! Did you make it?</p>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button onClick={replay} className="rounded-full border-[3px] border-ink bg-white px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">↺ Watch again</button>
+                {next[0] && (
+                  <button onClick={() => onPick(next[0])} className="rounded-full border-[3px] border-ink bg-mint px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">Next craft ✨</button>
+                )}
+                <button onClick={onClose} className="rounded-full border-[3px] border-ink bg-white/80 px-5 py-2 font-bold active:translate-y-0.5">Back to crafts</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={play} className="relative flex flex-col items-center gap-2" aria-label="Keep watching">
+              <span className={`grid h-20 w-20 place-items-center rounded-full border-[4px] border-ink bg-white text-4xl shadow-pop transition active:scale-95 sm:h-24 sm:w-24`}>
+                ▶
+              </span>
+              <span className="rounded-full bg-white/90 px-4 py-1 text-lg font-bold">Tap to keep watching</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
