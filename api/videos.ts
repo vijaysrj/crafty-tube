@@ -15,7 +15,6 @@ const CHANNELS: Channel[] = [
   { handle: 'DrawSoCute', name: 'Draw So Cute', cat: 'drawing' },
   { handle: 'CuteEasyDrawings', name: 'Cute Easy Drawings', cat: 'drawing' },
   { handle: 'HooplakidzHowTo', name: 'HooplaKidz How To', cat: 'drawing' },
-  { handle: 'KidsArtStudio', name: 'Kids Art Studio', cat: 'drawing' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -32,7 +31,9 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 // Anything matching these is left out, to keep the feed gentle.
 const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students',
   // Personality-led videos rather than how-to tutorials.
-  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here']
+  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here',
+  // Long compilations invite binge watching.
+  'collection', 'compilation', '1 hour', '60 minutes', 'non stop', 'nonstop']
 
 const UA = 'Mozilla/5.0 (compatible; CraftyTube/1.0)'
 
@@ -101,9 +102,12 @@ function videoDurations(html: string): Map<string, number> {
   for (const m of html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,4000}?"lengthText":\{[^}]*?"simpleText":"(\d+(?::\d\d){1,2})"/g)) {
     if (!out.has(m[1])) out.set(m[1], toSec(m[2]))
   }
-  // Newer layout: lockupViewModel { contentId, ... badge text "12:34" }
-  for (const m of html.matchAll(/"contentId":"([\w-]{11})"[\s\S]{0,6000}?"text":"(\d+(?::\d\d){1,2})"/g)) {
-    if (!out.has(m[1])) out.set(m[1], toSec(m[2]))
+  // Newer layout: each lockupViewModel holds the thumbnail badge ("12:34") before its contentId,
+  // so look inside one lockup at a time.
+  for (const chunk of html.split('"lockupViewModel":').slice(1)) {
+    const id = chunk.match(/"contentId":"([\w-]{11})"/)
+    const len = chunk.match(/"text":"(\d+(?::\d\d){1,2})"/)
+    if (id && len && !out.has(id[1]) && chunk.indexOf(len[0]) < chunk.indexOf(id[0])) out.set(id[1], toSec(len[1]))
   }
   return out
 }
