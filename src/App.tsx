@@ -262,7 +262,7 @@ export default function App() {
 
       {/* Categories */}
       <nav className="no-scrollbar -mx-4 mt-5 flex gap-2.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Craft categories">
-        {CATEGORIES.map((c) => {
+        {CATEGORIES.filter((c) => !feed || c.key === 'all' || counts[c.key]).map((c) => {
           const active = cat === c.key
           return (
             <button
@@ -685,7 +685,7 @@ function Footer({ updated }: { updated?: string }) {
     <footer className="mt-14 rounded-3xl border-[3px] border-ink/15 bg-white/70 p-5 text-center text-sm text-ink/70">
       <p className="text-base font-semibold text-ink">Made with 💖 for a little artist</p>
       <p className="mt-1">
-        Videos come from hand-picked, kid-friendly art and craft channels on YouTube and play in privacy mode.
+        Videos come from hand-picked “hands only” art and craft channels on YouTube, so you see the craft, not a presenter. They play in privacy mode.
         {updated && ` Updated ${ago(updated)}.`}
       </p>
       <p className="mt-1">Grown-ups: some crafts need scissors, hot glue or an oven. Please help out! ✂️</p>

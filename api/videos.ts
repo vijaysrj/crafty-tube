@@ -6,19 +6,16 @@ type Channel = { handle: string; name: string; cat: string; id?: string }
 
 // Curated, kid-safe channels. `cat` is the default category for that channel's videos.
 const CHANNELS: Channel[] = [
-  { handle: 'ArtforKidsHub', name: 'Art for Kids Hub', cat: 'drawing' },
-  { handle: 'DrawSoCute', name: 'Draw So Cute', cat: 'drawing' },
-  { handle: 'CassieStephens', name: 'Cassie Stephens', cat: 'painting' },
-  { handle: 'deepspacesparkle', name: 'Deep Space Sparkle', cat: 'painting' },
-  { handle: 'redtedart', name: 'Red Ted Art', cat: 'paper' },
-  { handle: 'EasyPeasyandFun', name: 'Easy Peasy and Fun', cat: 'paper' },
+  // All of these are "hands only" channels: you see the paper, pencil or craft,
+  // not a presenter's face. Check new channels with ?probe= before adding them.
   { handle: 'JoNakashima', name: 'Jo Nakashima', cat: 'paper' },
-  { handle: 'tadashimori', name: 'Tadashi Mori', cat: 'paper' },
   { handle: 'PaperKawaii', name: 'Paper Kawaii', cat: 'paper' },
-  { handle: 'MoriahElizabeth', name: 'Moriah Elizabeth', cat: 'clay' },
-  { handle: 'SoCraftastic', name: 'SoCraftastic', cat: 'paper' },
-  { handle: 'MrBrownCanDraw', name: 'Mr. Brown Can Draw', cat: 'drawing' },
-  { handle: 'robbiddulph', name: 'Rob Biddulph', cat: 'drawing' },
+  { handle: 'EasyPeasyandFun', name: 'Easy Peasy and Fun', cat: 'paper' },
+  { handle: 'redtedart', name: 'Red Ted Art', cat: 'paper' },
+  { handle: 'DrawSoCute', name: 'Draw So Cute', cat: 'drawing' },
+  { handle: 'CuteEasyDrawings', name: 'Cute Easy Drawings', cat: 'drawing' },
+  { handle: 'HooplakidzHowTo', name: 'HooplaKidz How To', cat: 'drawing' },
+  { handle: 'KidsArtStudio', name: 'Kids Art Studio', cat: 'drawing' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -33,7 +30,9 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 }
 
 // Anything matching these is left out, to keep the feed gentle.
-const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students']
+const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students',
+  // Personality-led videos rather than how-to tutorials.
+  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here']
 
 const UA = 'Mozilla/5.0 (compatible; CraftyTube/1.0)'
 
@@ -89,22 +88,8 @@ export type Video = {
   channel: string
   published: string
   views: number
-  short: boolean
+  seconds: number
   cats: string[]
-}
-
-// Length and YouTube's own family-safe flag come from the watch page.
-const metaCache = new Map<string, { seconds: number; familySafe: boolean }>()
-async function watchMeta(id: string): Promise<{ seconds: number; familySafe: boolean } | null> {
-  const hit = metaCache.get(id)
-  if (hit) return hit
-  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=en`, 9000)
-  if (!html) return null
-  const len = html.match(/"lengthSeconds":"(\d+)"/)
-  if (!len) return null
-  const meta = { seconds: Number(len[1]), familySafe: !/"isFamilySafe":false/.test(html) }
-  metaCache.set(id, meta)
-  return meta
 }
 
 // The channel's Videos tab lists recent uploads with their length ("12:34").
@@ -123,21 +108,6 @@ function videoDurations(html: string): Map<string, number> {
   return out
 }
 
-// Run async work over a list with a small number of requests at a time.
-async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length)
-  let i = 0
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (i < items.length) {
-        const n = i++
-        out[n] = await fn(items[n])
-      }
-    }),
-  )
-  return out
-}
-
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 function categorize(title: string, fallback: string): string[] {
@@ -152,8 +122,11 @@ function categorize(title: string, fallback: string): string[] {
 async function channelVideos(c: Channel): Promise<Video[]> {
   const id = await channelId(c)
   if (!id) return []
-  const xml = await get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`)
-  if (!xml) return []
+  // The RSS feed has titles, dates and views; the Videos tab has lengths.
+  // Shorts are not on the Videos tab, so they are left out on purpose.
+  const [xml, page] = await Promise.all([get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`), get(`https://www.youtube.com/@${c.handle}/videos?hl=en`)])
+  if (!xml || !page) return []
+  const lengths = videoDurations(page)
   // Safety check: the feed must belong to the channel we expect, by name.
   const author = norm(pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/))
   const want = norm(c.name)
@@ -165,7 +138,8 @@ async function channelVideos(c: Channel): Promise<Video[]> {
     if (!vid || !title) continue
     const lower = title.toLowerCase()
     if (BLOCK_WORDS.some((w) => lower.includes(w))) continue
-    const link = pick(entry, /<link rel="alternate" href="([^"]+)"/)
+    const seconds = lengths.get(vid)
+    if (!seconds || seconds < 60) continue
     const views = Number(pick(entry, /<media:statistics views="(\d+)"/)) || 0
     out.push({
       id: vid,
@@ -173,7 +147,7 @@ async function channelVideos(c: Channel): Promise<Video[]> {
       channel: c.name,
       published: pick(entry, /<published>([^<]+)<\/published>/),
       views,
-      short: link.includes('/shorts/') || /#shorts?\b/i.test(title),
+      seconds,
       cats: categorize(title, c.cat),
     })
   }
@@ -191,11 +165,9 @@ async function probe(handles: string[]) {
       const author = pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/)
       const entries = xml.split('<entry>').slice(1)
       const titles = entries.slice(0, 8).map((e) => pick(e, /<title>([\s\S]*?)<\/title>/))
-      const firstId = entries[0] ? pick(entries[0], /<yt:videoId>([^<]+)<\/yt:videoId>/) : ''
-      const meta = firstId ? await watchMeta(firstId) : null
       const page = (await get(`https://www.youtube.com/@${handle}/videos?hl=en`)) || ''
       const durs = videoDurations(page)
-      return { handle, id, author, titles, sample: meta, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
+      return { handle, id, author, titles, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
     }),
   )
 }
