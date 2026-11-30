@@ -93,6 +93,35 @@ export type Video = {
   cats: string[]
 }
 
+// Length and YouTube's own family-safe flag come from the watch page.
+const metaCache = new Map<string, { seconds: number; familySafe: boolean }>()
+async function watchMeta(id: string): Promise<{ seconds: number; familySafe: boolean } | null> {
+  const hit = metaCache.get(id)
+  if (hit) return hit
+  const html = await get(`https://www.youtube.com/watch?v=${id}&hl=en`, 9000)
+  if (!html) return null
+  const len = html.match(/"lengthSeconds":"(\d+)"/)
+  if (!len) return null
+  const meta = { seconds: Number(len[1]), familySafe: !/"isFamilySafe":false/.test(html) }
+  metaCache.set(id, meta)
+  return meta
+}
+
+// Run async work over a list with a small number of requests at a time.
+async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let i = 0
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (i < items.length) {
+        const n = i++
+        out[n] = await fn(items[n])
+      }
+    }),
+  )
+  return out
+}
+
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 function categorize(title: string, fallback: string): string[] {
@@ -135,7 +164,32 @@ async function channelVideos(c: Channel): Promise<Video[]> {
   return out
 }
 
-export async function GET() {
+// Grown-up tool: /api/videos?probe=handleA,handleB shows what each handle resolves to,
+// so new channels can be checked before they are added to CHANNELS.
+async function probe(handles: string[]) {
+  return Promise.all(
+    handles.slice(0, 40).map(async (handle) => {
+      const id = await channelId({ handle, name: handle, cat: 'paper' })
+      if (!id) return { handle, id: null }
+      const xml = (await get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`)) || ''
+      const author = pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/)
+      const entries = xml.split('<entry>').slice(1)
+      const titles = entries.slice(0, 8).map((e) => pick(e, /<title>([\s\S]*?)<\/title>/))
+      const firstId = entries[0] ? pick(entries[0], /<yt:videoId>([^<]+)<\/yt:videoId>/) : ''
+      const meta = firstId ? await watchMeta(firstId) : null
+      return { handle, id, author, titles, sample: meta }
+    }),
+  )
+}
+
+export async function GET(request: Request) {
+  const url = new URL(request.url)
+  const probeList = url.searchParams.get('probe')
+  if (probeList) {
+    return new Response(JSON.stringify(await probe(probeList.split(',').map((h) => h.trim()).filter(Boolean)), null, 1), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    })
+  }
   const results = await Promise.all(CHANNELS.map((c) => channelVideos(c).catch(() => [] as Video[])))
   const seen = new Set<string>()
   const videos = results
