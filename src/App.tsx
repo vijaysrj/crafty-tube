@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { detectTV, focusEl, startRemoteNav } from './tv'
+
+// TV mode: big text, focus rings and remote-control (arrow keys + OK + Back) navigation.
+const TV = detectTV()
+if (TV) {
+  document.documentElement.classList.add('tv')
+  const size = () => (document.documentElement.style.fontSize = `${Math.round(Math.max(20, Math.min(30, window.innerWidth * 0.0125)))}px`)
+  size()
+  window.addEventListener('resize', size)
+}
 
 type Video = {
   id: string
@@ -196,10 +206,15 @@ export default function App() {
     return c
   }, [feed])
 
+  // TV remote: remember which card opened the player so Back returns to it.
+  const lastFocus = useRef<HTMLElement | null>(null)
   // Opening a video adds a history entry, so the phone's back button closes it.
   const open = useCallback(
     (v: Video) => {
-      if (!playing) history.pushState({ crafty: true }, '')
+      if (!playing) {
+        history.pushState({ crafty: true }, '')
+        lastFocus.current = document.activeElement as HTMLElement | null
+      }
       setPlaying(v)
       watched.add(v.id)
       today.add(v.id)
@@ -210,6 +225,38 @@ export default function App() {
     if (history.state?.crafty) history.back()
     else setPlaying(null)
   }, [])
+
+  const nav = useRef({ playing, view, close, setView })
+  nav.current = { playing, view, close, setView }
+  useEffect(() => {
+    if (!TV) return
+    return startRemoteNav(() => {
+      const n = nav.current
+      if (n.playing) n.close()
+      else if (n.view === 'box') n.setView('browse')
+      else if (window.scrollY > 40) {
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        focusEl(document.querySelector('main article button') as HTMLElement | null)
+      } else return false
+      return true
+    })
+  }, [])
+  useEffect(() => {
+    if (!TV) return
+    if (!playing && lastFocus.current) {
+      const el = lastFocus.current
+      lastFocus.current = null
+      if (document.contains(el)) focusEl(el)
+    }
+  }, [playing])
+  // On TV, start with the first craft selected so the remote works right away.
+  useEffect(() => {
+    if (!TV || !feed) return
+    const t = window.setTimeout(() => {
+      if (document.activeElement === document.body) focusEl(document.querySelector('main article button') as HTMLElement | null)
+    }, 300)
+    return () => window.clearTimeout(t)
+  }, [feed, view])
   useEffect(() => {
     const onPop = () => setPlaying(null)
     window.addEventListener('popstate', onPop)
@@ -231,7 +278,7 @@ export default function App() {
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-ink/70">Hi, little artist 👋</p>
-            <h2 className="mt-1 text-[28px] font-bold leading-tight sm:text-4xl">
+            <h2 className="mt-1 text-[1.75rem] font-bold leading-tight sm:text-4xl">
               {view === 'box' ? 'Your Craft Box ❤️' : greeting}
             </h2>
             <p className="mt-1 max-w-md text-base text-ink/80 sm:text-lg">
@@ -379,13 +426,14 @@ export default function App() {
 // ---------- pieces ----------
 function Header({ favCount, view, setView }: { favCount: number; view: View; setView: (v: View) => void }) {
   const install = useInstall()
+  if (TV) install.canShow = false
   const letters = 'Crafty'.split('')
   const colors = ['text-bubble', 'text-tang', 'text-sunny', 'text-mint', 'text-sky', 'text-grape']
   return (
     <header className="flex items-center justify-between gap-3">
       <button onClick={() => setView('browse')} className="flex items-center gap-2.5" aria-label="Crafty Tube home">
         <img src="/icon.svg" alt="" className="h-11 w-11 rounded-2xl border-[3px] border-ink shadow-popSm sm:h-12 sm:w-12" />
-        <h1 className="text-[26px] font-bold leading-none tracking-tight sm:text-3xl" style={{ WebkitTextStroke: '0px' }}>
+        <h1 className="text-[1.625rem] font-bold leading-none tracking-tight sm:text-3xl" style={{ WebkitTextStroke: '0px' }}>
           {letters.map((l, i) => (
             <span key={i} className={colors[i]} style={{ textShadow: '2px 2px 0 #3B2A4A' }}>
               {l}
@@ -425,7 +473,7 @@ function Header({ favCount, view, setView }: { favCount: number; view: View; set
           📲 Add Crafty Tube to Home Screen
         </button>
       )}
-      {install.iosHint && <IosHint onClose={install.dismiss} />}
+      {install.iosHint && !TV && <IosHint onClose={install.dismiss} />}
     </header>
   )
 }
@@ -449,7 +497,7 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
           {seen && <span className="absolute bottom-2 left-2 rounded-full bg-ink/80 px-2.5 py-0.5 text-xs font-semibold text-white">✓ Watched</span>}
         </div>
         <div className="p-3.5 pr-12">
-          <h3 className="line-clamp-2 text-[17px] font-semibold leading-snug">{v.title}</h3>
+          <h3 className="line-clamp-2 text-[1.0625rem] font-semibold leading-snug">{v.title}</h3>
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-ink/70">
             <span className={`rounded-full ${main.tint} px-2 py-0.5 font-semibold text-ink`}>
               {main.emoji} {main.label}
@@ -464,6 +512,7 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
       </button>
       <button
         onClick={onFav}
+        data-tv-inner
         aria-label={fav ? 'Remove from Craft Box' : 'Save to Craft Box'}
         aria-pressed={fav}
         className={`absolute bottom-3 right-3 grid h-10 w-10 place-items-center rounded-full border-[3px] border-ink text-lg transition active:scale-90 ${fav ? 'bg-bubble text-white' : 'bg-white'}`}
@@ -476,7 +525,7 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
 
 function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boolean; onFav: () => void; onClose: () => void; watchedToday: number }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => !TV && e.key === 'Escape' && onClose()
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     return () => {
@@ -487,7 +536,7 @@ function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boole
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/70 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label={v.title}>
-      <div className={`mx-auto flex min-h-full ${v.short ? 'max-w-md' : 'max-w-5xl'} items-start justify-center p-3 sm:items-center sm:p-6`} style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
+      <div className={`mx-auto flex min-h-full ${TV ? 'max-w-[94vw]' : v.short ? 'max-w-md' : 'max-w-5xl'} items-start justify-center p-3 sm:items-center sm:p-6`} style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
         <div className="pop-in w-full overflow-hidden rounded-[28px] border-[3px] border-ink bg-cream shadow-pop" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-2 border-b-[3px] border-ink bg-white px-3 py-2">
             <button onClick={onClose} className="inline-flex items-center gap-1 rounded-full bg-ink/10 px-4 py-2 font-semibold active:scale-95">
@@ -500,11 +549,7 @@ function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boole
               {fav ? '❤️ Saved' : '♡ Save to Craft Box'}
             </button>
           </div>
-          <div className={v.short ? 'flex justify-center bg-ink' : 'bg-ink'}>
-            <div className={v.short ? 'aspect-[9/16] h-[min(70dvh,640px)] max-w-full' : 'aspect-video w-full'}>
-              <SafePlayer key={v.id} v={v} onClose={onClose} watchedToday={watchedToday} />
-            </div>
-          </div>
+          <SafePlayer key={v.id} v={v} onClose={onClose} watchedToday={watchedToday} />
           <div className="p-4 sm:p-5">
             <h2 className="text-xl font-bold leading-snug sm:text-2xl">{v.title}</h2>
             <p className="mt-1 text-ink/70">by {v.channel}</p>
@@ -521,7 +566,7 @@ function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boole
 // ---------- safe YouTube player ----------
 // Uses YouTube's privacy-enhanced player and covers it with our own screen whenever the
 // video is paused or finished, so YouTube's "more videos" suggestions never show.
-type YTPlayer = { playVideo: () => void; seekTo: (s: number, a: boolean) => void; getPlayerState: () => number; destroy: () => void }
+type YTPlayer = { playVideo: () => void; pauseVideo: () => void; seekTo: (s: number, a: boolean) => void; getCurrentTime: () => number; getPlayerState: () => number; getIframe: () => HTMLIFrameElement; destroy: () => void }
 type YTNamespace = { Player: new (el: HTMLElement, opts: unknown) => YTPlayer }
 declare global {
   interface Window {
@@ -557,6 +602,7 @@ function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => voi
   useEffect(() => {
     let dead = false
     let pauseTimer: number | undefined
+    if (TV) window.setTimeout(() => playBtn.current?.focus({ preventScroll: true }), 50)
     loadYT().then((YT) => {
       if (dead || !host.current) return
       const el = document.createElement('div')
@@ -568,6 +614,10 @@ function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => voi
         height: '100%',
         playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, iv_load_policy: 3, fs: 1, cc_load_policy: 0, origin: location.origin },
         events: {
+          onReady: () => {
+            // On TV the remote drives our own buttons, so keep focus out of YouTube's frame.
+            if (TV) player.current?.getIframe()?.setAttribute('tabindex', '-1')
+          },
           onStateChange: (e: { data: number }) => {
             if (dead) return
             window.clearTimeout(pauseTimer)
@@ -599,10 +649,32 @@ function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => voi
     player.current?.seekTo(0, true)
     play()
   }
+  const pause = () => {
+    player.current?.pauseVideo()
+    setState('paused')
+  }
+  const rewind = () => {
+    const p = player.current
+    if (p) p.seekTo(Math.max(0, p.getCurrentTime() - 10), true)
+  }
+
+  // On TV, jump to the right button when the video pauses or ends.
+  const box = useRef<HTMLDivElement>(null)
+  const playBtn = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!TV) return
+    const el = state === 'ended' ? (box.current?.querySelector('[data-make]') as HTMLElement | null) : playBtn.current
+    el?.focus({ preventScroll: true })
+  }, [state])
+
+  const frame = v.short
+    ? { className: 'relative mx-auto', style: { height: TV ? '72vh' : '70vh', maxHeight: TV ? undefined : 640, width: TV ? '40.5vh' : '39.375vh', maxWidth: TV ? '100%' : 'min(100%, 360px)' } }
+    : { className: 'relative mx-auto aspect-video w-full', style: TV ? { width: '128vh', maxWidth: '100%' } : undefined }
 
   return (
-    <div className="relative h-full w-full">
-      <div ref={host} className="h-full w-full [&>iframe]:h-full [&>iframe]:w-full" />
+    <div className="bg-ink">
+    <div ref={box} className={frame.className} style={frame.style}>
+      <div ref={host} className={`absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full ${TV ? 'pointer-events-none' : ''}`} />
       {/* Before the first play YouTube shows only its own play button, so leave it uncovered: phones need that tap. */}
       {(state === 'paused' || state === 'ended') && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-gradient-to-br from-sunny via-[#FFB36B] to-bubble p-4 text-center">
@@ -616,7 +688,7 @@ function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => voi
               </p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
                 <button onClick={replay} className="rounded-full border-[3px] border-ink bg-white px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">↺ Watch again</button>
-                <button onClick={onClose} className="rounded-full border-[3px] border-ink bg-mint px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">I’m going to make it! 🎨</button>
+                <button data-make onClick={onClose} className="rounded-full border-[3px] border-ink bg-mint px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">I’m going to make it! 🎨</button>
               </div>
             </div>
           ) : (
@@ -624,11 +696,22 @@ function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => voi
               <span className={`grid h-20 w-20 place-items-center rounded-full border-[4px] border-ink bg-white text-4xl shadow-pop transition active:scale-95 sm:h-24 sm:w-24`}>
                 ▶
               </span>
-              <span className="rounded-full bg-white/90 px-4 py-1 text-lg font-bold">Tap to keep watching</span>
+              <span className="rounded-full bg-white/90 px-4 py-1 text-lg font-bold">{TV ? 'Press OK to keep watching' : 'Tap to keep watching'}</span>
             </button>
           )}
         </div>
       )}
+    </div>
+    {TV && (
+      <div className="flex flex-wrap items-center justify-center gap-3 bg-white px-3 py-3">
+        <button ref={playBtn} onClick={state === 'playing' ? pause : play} className="rounded-full border-[3px] border-ink bg-sunny px-6 py-2 text-lg font-bold">
+          {state === 'playing' ? '⏸ Pause' : '▶ Play'}
+        </button>
+        <button onClick={rewind} className="rounded-full border-[3px] border-ink bg-white px-6 py-2 text-lg font-bold">⏪ Back 10 sec</button>
+        <button onClick={replay} className="rounded-full border-[3px] border-ink bg-white px-6 py-2 text-lg font-bold">↺ Start again</button>
+        <button onClick={onClose} className="rounded-full border-[3px] border-ink bg-mint px-6 py-2 text-lg font-bold">← All crafts</button>
+      </div>
+    )}
     </div>
   )
 }

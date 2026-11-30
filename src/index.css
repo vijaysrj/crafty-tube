@@ -23,3 +23,21 @@ body {
 @keyframes float { 0%,100% { transform: translateY(0) rotate(var(--r,0deg)) } 50% { transform: translateY(-6px) rotate(var(--r,0deg)) } }
 .float { animation: float 4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .float, .wiggle:hover, .pop-in { animation: none } }
+
+/* ---------- TV mode (LG webOS and other smart TVs, or /tv) ---------- */
+html.tv body { background-attachment: scroll; }
+html.tv :focus { outline: none; }
+html.tv button:focus,
+html.tv input:focus,
+html.tv a:focus { box-shadow: 0 0 0 4px #fff, 0 0 0 10px #FF6FAE !important; }
+html.tv article { transition: transform .15s ease; }
+html.tv article:focus-within { transform: scale(1.06) rotate(0deg) !important; z-index: 5; }
+html.tv article:focus-within > button:first-child { box-shadow: 0 0 0 5px #fff, 0 0 0 12px #FF6FAE !important; }
+html.tv article > button:first-child:focus { box-shadow: 0 0 0 5px #fff, 0 0 0 12px #FF6FAE !important; }
+html.tv .wiggle:hover { animation: none; }
+
+/* Older TV browsers have no aspect-ratio: fall back to the padding trick. */
+@supports not (aspect-ratio: 1 / 1) {
+  .aspect-video { position: relative; height: 0 !important; padding-top: 56.25%; }
+  .aspect-video > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+}
