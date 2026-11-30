@@ -234,7 +234,9 @@ async function channelVideos(c: Channel): Promise<Video[]> {
     if (!r.short && r.seconds < 60) continue
     let published = dates.get(r.id) || (r.ago ? fromAgo(r.ago) : '')
     if (!published) published = new Date(floor - ++shortIndex * 3 * 86400000).toISOString()
-    out.push({ id: r.id, title: r.title, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
+    // Hashtags make titles noisy for kids; keep the words only.
+    const clean = r.title.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s{2,}/g, ' ').replace(/[\s|,]+$/, '').trim()
+    out.push({ id: r.id, title: clean.length > 3 ? clean : `${c.cat === 'drawing' ? 'Drawing' : 'Paper craft'} idea`, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
   }
   return out
 }
