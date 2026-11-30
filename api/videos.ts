@@ -107,6 +107,22 @@ async function watchMeta(id: string): Promise<{ seconds: number; familySafe: boo
   return meta
 }
 
+// The channel's Videos tab lists recent uploads with their length ("12:34").
+// Returns videoId -> seconds for every video found on the page.
+function videoDurations(html: string): Map<string, number> {
+  const out = new Map<string, number>()
+  const toSec = (t: string) => t.split(':').reduce((a, n) => a * 60 + Number(n), 0)
+  // Older layout: videoRenderer { videoId, ..., lengthText: { simpleText: "12:34" } }
+  for (const m of html.matchAll(/"videoRenderer":\{"videoId":"([\w-]{11})"[\s\S]{0,4000}?"lengthText":\{[^}]*?"simpleText":"(\d+(?::\d\d){1,2})"/g)) {
+    if (!out.has(m[1])) out.set(m[1], toSec(m[2]))
+  }
+  // Newer layout: lockupViewModel { contentId, ... badge text "12:34" }
+  for (const m of html.matchAll(/"contentId":"([\w-]{11})"[\s\S]{0,6000}?"text":"(\d+(?::\d\d){1,2})"/g)) {
+    if (!out.has(m[1])) out.set(m[1], toSec(m[2]))
+  }
+  return out
+}
+
 // Run async work over a list with a small number of requests at a time.
 async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length)
@@ -177,7 +193,9 @@ async function probe(handles: string[]) {
       const titles = entries.slice(0, 8).map((e) => pick(e, /<title>([\s\S]*?)<\/title>/))
       const firstId = entries[0] ? pick(entries[0], /<yt:videoId>([^<]+)<\/yt:videoId>/) : ''
       const meta = firstId ? await watchMeta(firstId) : null
-      return { handle, id, author, titles, sample: meta }
+      const page = (await get(`https://www.youtube.com/@${handle}/videos?hl=en`)) || ''
+      const durs = videoDurations(page)
+      return { handle, id, author, titles, sample: meta, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
     }),
   )
 }

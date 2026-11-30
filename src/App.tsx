@@ -6,7 +6,7 @@ type Video = {
   channel: string
   published: string
   views: number
-  short: boolean
+  seconds: number
   cats: string[]
 }
 
@@ -24,12 +24,20 @@ const CATEGORIES = [
 ] as const
 
 type CatKey = (typeof CATEGORIES)[number]['key']
-type Length = 'all' | 'quick' | 'long'
+// "How much time do you have?" filters, in minutes (max is exclusive).
+const TIMES = [
+  { key: 'any', label: 'Any length', emoji: '🕒', min: 0, max: Infinity },
+  { key: 'tiny', label: 'Under 5 min', emoji: '🐞', min: 0, max: 5 },
+  { key: 'short', label: '5 to 15 min', emoji: '🐢', min: 5, max: 15 },
+  { key: 'medium', label: '15 to 30 min', emoji: '🦒', min: 15, max: 30 },
+  { key: 'long', label: '30 min or more', emoji: '🐘', min: 30, max: Infinity },
+] as const
+type TimeKey = (typeof TIMES)[number]['key']
 type Sort = 'new' | 'loved'
 type View = 'browse' | 'box'
 
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.key, c])) as Record<CatKey, (typeof CATEGORIES)[number]>
-const PAGE = 24
+const PAGE = 12
 
 // ---------- tiny localStorage helpers ----------
 function useStoredSet(key: string) {
@@ -73,6 +81,42 @@ function ago(iso: string) {
   return `${Math.floor(days / 365)} yr ago`
 }
 
+function duration(sec: number) {
+  const m = Math.floor(sec / 60)
+  const h = Math.floor(m / 60)
+  const ss = String(sec % 60).padStart(2, '0')
+  return h ? `${h}:${String(m % 60).padStart(2, '0')}:${ss}` : `${m}:${ss}`
+}
+
+// Counts videos opened today on this device, for the gentle "time to make it" message.
+function useToday() {
+  const key = 'crafty:today'
+  const stamp = new Date().toDateString()
+  const [ids, setIds] = useState<string[]>(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(key) || '{}')
+      return d.date === stamp ? d.ids : []
+    } catch {
+      return []
+    }
+  })
+  const add = useCallback(
+    (id: string) =>
+      setIds((prev) => {
+        if (prev.includes(id)) return prev
+        const next = [...prev, id]
+        try {
+          localStorage.setItem(key, JSON.stringify({ date: stamp, ids: next }))
+        } catch {
+          /* ignore */
+        }
+        return next
+      }),
+    [stamp],
+  )
+  return useMemo(() => ({ count: ids.length, add }), [ids.length, add])
+}
+
 function compact(n: number) {
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M`
   if (n >= 1e3) return `${Math.round(n / 1e3)}K`
@@ -86,7 +130,7 @@ export default function App() {
   const [feed, setFeed] = useState<Feed | null>(null)
   const [error, setError] = useState(false)
   const [cat, setCat] = useState<CatKey>('all')
-  const [length, setLength] = useState<Length>('all')
+  const [time, setTime] = useState<TimeKey>('any')
   const [sort, setSort] = useState<Sort>('new')
   const [query, setQuery] = useState('')
   const [view, setView] = useState<View>('browse')
@@ -94,6 +138,8 @@ export default function App() {
   const [playing, setPlaying] = useState<Video | null>(null)
   const favs = useStoredSet('crafty:favs')
   const watched = useStoredSet('crafty:watched')
+  const today = useToday()
+  const [nudgeHidden, setNudgeHidden] = useState(false)
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)])
 
   useEffect(() => {
@@ -120,7 +166,7 @@ export default function App() {
     }
   }, [])
 
-  useEffect(() => setLimit(PAGE), [cat, length, sort, query, view])
+  useEffect(() => setLimit(PAGE), [cat, time, sort, query, view])
 
   const videos = useMemo(() => {
     if (!feed) return []
@@ -128,14 +174,14 @@ export default function App() {
     let list = feed.videos.filter((v) => {
       if (view === 'box' && !favs.set.has(v.id)) return false
       if (cat !== 'all' && !v.cats.includes(cat)) return false
-      if (length === 'quick' && !v.short) return false
-      if (length === 'long' && v.short) return false
+      const t = TIMES.find((x) => x.key === time)!
+      if (v.seconds < t.min * 60 || v.seconds >= t.max * 60) return false
       if (q && !`${v.title} ${v.channel}`.toLowerCase().includes(q)) return false
       return true
     })
     if (sort === 'loved') list = [...list].sort((a, b) => b.views - a.views)
     return list
-  }, [feed, cat, length, sort, query, view, favs.set])
+  }, [feed, cat, time, sort, query, view, favs.set])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: feed?.videos.length ?? 0 }
@@ -149,8 +195,9 @@ export default function App() {
       if (!playing) history.pushState({ crafty: true }, '')
       setPlaying(v)
       watched.add(v.id)
+      today.add(v.id)
     },
-    [playing, watched],
+    [playing, watched, today],
   )
   const close = useCallback(() => {
     if (history.state?.crafty) history.back()
@@ -236,17 +283,23 @@ export default function App() {
         })}
       </nav>
 
-      {/* Length + sort */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          value={length}
-          onChange={setLength}
-          options={[
-            { value: 'all', label: 'All' },
-            { value: 'quick', label: '⚡ Quick ideas' },
-            { value: 'long', label: '🎬 Step by step' },
-          ]}
-        />
+      {/* Time + sort */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-base font-semibold text-ink/70">⏱️ How much time do you have?</span>
+        {TIMES.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTime(t.key)}
+            aria-pressed={time === t.key}
+            className={`rounded-full border-[3px] border-ink px-3.5 py-1.5 text-sm font-semibold transition active:translate-y-0.5 sm:text-base ${
+              time === t.key ? 'bg-ink text-white' : 'bg-white hover:-translate-y-0.5'
+            }`}
+          >
+            {t.emoji} {t.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 flex justify-end">
         <Segmented
           value={sort}
           onChange={setSort}
@@ -256,6 +309,19 @@ export default function App() {
           ]}
         />
       </div>
+
+      {view === 'browse' && today.count >= 2 && !nudgeHidden && (
+        <div className="pop-in mt-5 flex items-start gap-3 rounded-3xl border-[3px] border-ink bg-mint/90 p-4 shadow-popSm">
+          <span className="float text-4xl">🌟</span>
+          <div className="flex-1">
+            <p className="text-lg font-bold">You watched {today.count} crafts today. Amazing!</p>
+            <p className="text-ink/80">Now it’s your turn. Grab your supplies and make one. Your saved crafts are in your Craft Box ❤️</p>
+          </div>
+          <button onClick={() => setNudgeHidden(true)} className="rounded-full bg-white/70 px-3 py-1 text-sm font-semibold" aria-label="Hide message">
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Grid */}
       <main className="mt-6">
@@ -268,7 +334,7 @@ export default function App() {
             emoji={view === 'box' ? '📦' : '🔎'}
             title={view === 'box' ? 'Your Craft Box is empty' : 'No crafts found'}
             text={view === 'box' ? 'Tap the ♡ on any video to save it for later.' : 'Try another word or pick a different category.'}
-            action={view === 'box' ? { label: 'Find crafts', onClick: () => setView('browse') } : { label: 'Show everything', onClick: () => { setQuery(''); setCat('all'); setLength('all') } }}
+            action={view === 'box' ? { label: 'Find crafts', onClick: () => setView('browse') } : { label: 'Show everything', onClick: () => { setQuery(''); setCat('all'); setTime('any') } }}
           />
         )}
         <div className="grid grid-cols-1 gap-5 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -296,8 +362,7 @@ export default function App() {
           fav={favs.set.has(playing.id)}
           onFav={() => favs.toggle(playing.id)}
           onClose={close}
-          onPick={open}
-          next={(feed?.videos ?? []).filter((x) => x.id !== playing.id && x.cats.some((c) => playing.cats.includes(c)) && x.short === playing.short).slice(0, 8)}
+          watchedToday={today.count}
         />
       )}
     </div>
@@ -369,7 +434,7 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
           <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
             <span className="grid h-14 w-14 place-items-center rounded-full border-[3px] border-ink bg-white text-2xl shadow-popSm">▶</span>
           </span>
-          {v.short && <span className="absolute left-2 top-2 rounded-full border-2 border-ink bg-sunny px-2.5 py-0.5 text-xs font-bold">⚡ Quick</span>}
+          {v.seconds > 0 && <span className="absolute bottom-2 right-2 rounded-lg bg-ink/85 px-2 py-0.5 text-xs font-bold text-white">{duration(v.seconds)}</span>}
           {seen && <span className="absolute bottom-2 left-2 rounded-full bg-ink/80 px-2.5 py-0.5 text-xs font-semibold text-white">✓ Watched</span>}
         </div>
         <div className="p-3.5 pr-12">
@@ -398,7 +463,7 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
   )
 }
 
-function Player({ v, fav, onFav, onClose, onPick, next }: { v: Video; fav: boolean; onFav: () => void; onClose: () => void; onPick: (v: Video) => void; next: Video[] }) {
+function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boolean; onFav: () => void; onClose: () => void; watchedToday: number }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', onKey)
@@ -424,30 +489,17 @@ function Player({ v, fav, onFav, onClose, onPick, next }: { v: Video; fav: boole
               {fav ? '❤️ Saved' : '♡ Save to Craft Box'}
             </button>
           </div>
-          <div className={v.short ? 'flex justify-center bg-ink' : 'bg-ink'}>
-            <div className={v.short ? 'aspect-[9/16] w-full max-w-[380px] max-h-[75dvh]' : 'aspect-video w-full'}>
-              <SafePlayer key={v.id} v={v} onClose={onClose} onPick={onPick} next={next} />
+          <div className="bg-ink">
+            <div className="aspect-video w-full">
+              <SafePlayer key={v.id} v={v} onClose={onClose} watchedToday={watchedToday} />
             </div>
           </div>
           <div className="p-4 sm:p-5">
             <h2 className="text-xl font-bold leading-snug sm:text-2xl">{v.title}</h2>
             <p className="mt-1 text-ink/70">by {v.channel}</p>
             <div className="mt-3 rounded-2xl border-2 border-dashed border-ink/30 bg-white/70 p-3 text-sm sm:text-base">
-              🧺 <b>Crafter’s tip:</b> Pause the video at each step. Ask a grown-up before using scissors, glue guns or paint!
+              🧺 <b>Crafter’s tip:</b> Get your supplies ready first, then pause the video at each step and make it along with the video. Ask a grown-up before using scissors, glue guns or paint!
             </div>
-            {next.length > 0 && (
-              <>
-                <h3 className="mt-5 text-lg font-bold">Try another one ✨</h3>
-                <div className="no-scrollbar -mx-4 mt-2 flex items-start gap-3 overflow-x-auto px-4 pb-2 sm:-mx-5 sm:px-5">
-                  {next.map((n) => (
-                    <button key={n.id} onClick={() => onPick(n)} className="w-48 shrink-0 overflow-hidden rounded-2xl border-[3px] border-ink bg-white text-left shadow-popSm active:translate-y-0.5">
-                      <img src={thumb(n.id)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-                      <p className="line-clamp-2 p-2 text-sm font-semibold leading-snug">{n.title}</p>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
           </div>
         </div>
       </div>
@@ -486,7 +538,7 @@ function loadYT(): Promise<YTNamespace> {
   return ytReady
 }
 
-function SafePlayer({ v, onClose, onPick, next }: { v: Video; onClose: () => void; onPick: (v: Video) => void; next: Video[] }) {
+function SafePlayer({ v, onClose, watchedToday }: { v: Video; onClose: () => void; watchedToday: number }) {
   const host = useRef<HTMLDivElement>(null)
   const player = useRef<YTPlayer | null>(null)
   const [state, setState] = useState<'ready' | 'playing' | 'paused' | 'ended'>('ready')
@@ -547,13 +599,13 @@ function SafePlayer({ v, onClose, onPick, next }: { v: Video; onClose: () => voi
           {state === 'ended' ? (
             <div className="relative">
               <div className="text-5xl sm:text-6xl">🎉</div>
-              <p className="mt-1 text-2xl font-bold sm:text-3xl">All done! Did you make it?</p>
+              <p className="mt-1 text-2xl font-bold sm:text-3xl">All done! Now it’s your turn ✂️</p>
+              <p className="mx-auto mt-1 max-w-md text-base font-medium text-ink/80 sm:text-lg">
+                {watchedToday >= 2 ? 'You learned lots today. Go make something wonderful and show someone!' : 'Grab your supplies and make your own. You can watch again if you need a step.'}
+              </p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
                 <button onClick={replay} className="rounded-full border-[3px] border-ink bg-white px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">↺ Watch again</button>
-                {next[0] && (
-                  <button onClick={() => onPick(next[0])} className="rounded-full border-[3px] border-ink bg-mint px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">Next craft ✨</button>
-                )}
-                <button onClick={onClose} className="rounded-full border-[3px] border-ink bg-white/80 px-5 py-2 font-bold active:translate-y-0.5">Back to crafts</button>
+                <button onClick={onClose} className="rounded-full border-[3px] border-ink bg-mint px-5 py-2 font-bold shadow-popSm active:translate-y-0.5">I’m going to make it! 🎨</button>
               </div>
             </div>
           ) : (
