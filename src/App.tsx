@@ -7,6 +7,7 @@ type Video = {
   published: string
   views: number
   seconds: number
+  short: boolean
   cats: string[]
 }
 
@@ -27,6 +28,7 @@ type CatKey = (typeof CATEGORIES)[number]['key']
 // "How much time do you have?" filters, in minutes (max is exclusive).
 const TIMES = [
   { key: 'any', label: 'Any length', emoji: '🕒', min: 0, max: Infinity },
+  { key: 'quick', label: 'Quick ideas (Shorts)', emoji: '⚡', min: 0, max: 0 },
   { key: 'tiny', label: 'Under 5 min', emoji: '🐞', min: 0, max: 5 },
   { key: 'short', label: '5 to 15 min', emoji: '🐢', min: 5, max: 15 },
   { key: 'medium', label: '15 to 30 min', emoji: '🦒', min: 15, max: 30 },
@@ -174,8 +176,13 @@ export default function App() {
     let list = feed.videos.filter((v) => {
       if (view === 'box' && !favs.set.has(v.id)) return false
       if (cat !== 'all' && !v.cats.includes(cat)) return false
-      const t = TIMES.find((x) => x.key === time)!
-      if (v.seconds < t.min * 60 || v.seconds >= t.max * 60) return false
+      if (time === 'quick' && !v.short) return false
+      if (time !== 'quick' && time !== 'any') {
+        const t = TIMES.find((x) => x.key === time)!
+        // Shorts are under 3 minutes, so they count as "Under 5 min".
+        const secs = v.short ? 60 : v.seconds
+        if (secs < t.min * 60 || secs >= t.max * 60) return false
+      }
       if (q && !`${v.title} ${v.channel}`.toLowerCase().includes(q)) return false
       return true
     })
@@ -434,7 +441,11 @@ function Card({ v, i, fav, seen, onOpen, onFav }: { v: Video; i: number; fav: bo
           <span className="absolute inset-0 grid place-items-center opacity-0 transition group-hover:opacity-100">
             <span className="grid h-14 w-14 place-items-center rounded-full border-[3px] border-ink bg-white text-2xl shadow-popSm">▶</span>
           </span>
-          {v.seconds > 0 && <span className="absolute bottom-2 right-2 rounded-lg bg-ink/85 px-2 py-0.5 text-xs font-bold text-white">{duration(v.seconds)}</span>}
+          {v.short ? (
+            <span className="absolute bottom-2 right-2 rounded-lg border-2 border-ink bg-sunny px-2 py-0.5 text-xs font-bold">⚡ Quick idea</span>
+          ) : (
+            v.seconds > 0 && <span className="absolute bottom-2 right-2 rounded-lg bg-ink/85 px-2 py-0.5 text-xs font-bold text-white">{duration(v.seconds)}</span>
+          )}
           {seen && <span className="absolute bottom-2 left-2 rounded-full bg-ink/80 px-2.5 py-0.5 text-xs font-semibold text-white">✓ Watched</span>}
         </div>
         <div className="p-3.5 pr-12">
@@ -476,7 +487,7 @@ function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boole
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/70 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label={v.title}>
-      <div className="mx-auto flex min-h-full max-w-5xl items-start justify-center p-3 sm:items-center sm:p-6" style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
+      <div className={`mx-auto flex min-h-full ${v.short ? 'max-w-md' : 'max-w-5xl'} items-start justify-center p-3 sm:items-center sm:p-6`} style={{ paddingTop: 'max(env(safe-area-inset-top), 12px)' }}>
         <div className="pop-in w-full overflow-hidden rounded-[28px] border-[3px] border-ink bg-cream shadow-pop" onClick={(e) => e.stopPropagation()}>
           <div className="flex items-center justify-between gap-2 border-b-[3px] border-ink bg-white px-3 py-2">
             <button onClick={onClose} className="inline-flex items-center gap-1 rounded-full bg-ink/10 px-4 py-2 font-semibold active:scale-95">
@@ -489,8 +500,8 @@ function Player({ v, fav, onFav, onClose, watchedToday }: { v: Video; fav: boole
               {fav ? '❤️ Saved' : '♡ Save to Craft Box'}
             </button>
           </div>
-          <div className="bg-ink">
-            <div className="aspect-video w-full">
+          <div className={v.short ? 'flex justify-center bg-ink' : 'bg-ink'}>
+            <div className={v.short ? 'aspect-[9/16] h-[min(70dvh,640px)] max-w-full' : 'aspect-video w-full'}>
               <SafePlayer key={v.id} v={v} onClose={onClose} watchedToday={watchedToday} />
             </div>
           </div>

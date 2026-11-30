@@ -15,6 +15,11 @@ const CHANNELS: Channel[] = [
   { handle: 'DrawSoCute', name: 'Draw So Cute', cat: 'drawing' },
   { handle: 'CuteEasyDrawings', name: 'Cute Easy Drawings', cat: 'drawing' },
   { handle: 'HooplakidzHowTo', name: 'HooplaKidz How To', cat: 'drawing' },
+  { handle: 'howtodrawcute', name: 'How To Draw Cute', cat: 'drawing' },
+  { handle: 'DrawCuteThings', name: 'Draw cute things', cat: 'drawing' },
+  { handle: 'OrigamiStation', name: 'Origami Station', cat: 'paper' },
+  { handle: 'EasyOrigamiTutorial', name: 'Easy Origami Tutorial', cat: 'paper' },
+  { handle: 'PaperCraftsForKids', name: 'paper.handskids', cat: 'paper' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -90,6 +95,7 @@ export type Video = {
   published: string
   views: number
   seconds: number
+  short: boolean
   cats: string[]
 }
 
@@ -123,37 +129,112 @@ function categorize(title: string, fallback: string): string[] {
   return [...new Set(cats)]
 }
 
+// "12K" / "1.2M" / "543" and "12 thousand views" / "1.2 million views" -> number
+function parseViews(t: string): number {
+  const m = t.replace(/,/g, '').match(/([\d.]+)\s*(K|M|B|thousand|million|billion)?/i)
+  if (!m) return 0
+  const mult: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9 }
+  return Math.round(Number(m[1]) * (mult[(m[2] || '').toLowerCase()] || 1))
+}
+
+// "3 days ago" -> ISO date (approximate)
+function fromAgo(t: string): string {
+  const m = t.match(/(\d+)\s*(second|minute|hour|day|week|month|year)/i)
+  if (!m) return ''
+  const unit: Record<string, number> = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800, year: 31557600 }
+  return new Date(Date.now() - Number(m[1]) * unit[m[2].toLowerCase()] * 1000).toISOString()
+}
+
+const unescapeJson = (s: string) => {
+  try {
+    return JSON.parse(`"${s}"`) as string
+  } catch {
+    return s
+  }
+}
+
+type Raw = { id: string; title: string; seconds: number; views: number; ago: string; short: boolean }
+
+// Regular uploads from the Videos tab (title, length, views, "3 days ago").
+function tabVideos(html: string): Raw[] {
+  const out: Raw[] = []
+  for (const chunk of html.split('"lockupViewModel":').slice(1)) {
+    const id = chunk.match(/"contentId":"([\w-]{11})"/)
+    const len = chunk.match(/"thumbnailBadgeViewModel":\{"text":"(\d+(?::\d\d){1,2})"/)
+    const title = chunk.match(/"lockupMetadataViewModel":\{"title":\{"content":"((?:[^"\\]|\\.)*)"/)
+    if (!id || !len || !title) continue
+    const parts = [...chunk.matchAll(/"metadataParts":\[([\s\S]*?)\]\}/g)].map((m) => m[1]).join(' ')
+    const contents = [...parts.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])
+    out.push({
+      id: id[1],
+      title: unescapeJson(title[1]),
+      seconds: len[1].split(':').reduce((a, n) => a * 60 + Number(n), 0),
+      views: parseViews(contents.find((c) => /\d/.test(c) && !/ago/.test(c)) || ''),
+      ago: contents.find((c) => /ago/.test(c)) || '',
+      short: false,
+    })
+  }
+  return out
+}
+
+// Shorts from the Shorts tab ("Title, 10 thousand views - play Short").
+function tabShorts(html: string): Raw[] {
+  const out: Raw[] = []
+  for (const chunk of html.split('"shortsLockupViewModel":').slice(1)) {
+    const id = chunk.match(/"entityId":"shorts-shelf-item-([\w-]{11})"/)
+    const label = chunk.match(/"accessibilityText":"((?:[^"\\]|\\.)*)"/)
+    if (!id || !label) continue
+    const text = unescapeJson(label[1]).replace(/\s*-\s*play Short$/i, '')
+    const cut = text.lastIndexOf(', ')
+    out.push({
+      id: id[1],
+      title: cut > 0 ? text.slice(0, cut) : text,
+      seconds: 0,
+      views: cut > 0 ? parseViews(text.slice(cut + 2)) : 0,
+      ago: '',
+      short: true,
+    })
+  }
+  return out
+}
+
+const PER_CHANNEL = { videos: 30, shorts: 24 }
+
 async function channelVideos(c: Channel): Promise<Video[]> {
   const id = await channelId(c)
   if (!id) return []
-  // The RSS feed has titles, dates and views; the Videos tab has lengths.
-  // Shorts are not on the Videos tab, so they are left out on purpose.
-  const [xml, page] = await Promise.all([get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`), get(`https://www.youtube.com/@${c.handle}/videos?hl=en`)])
-  if (!xml || !page) return []
-  const lengths = videoDurations(page)
+  // RSS: exact dates and a check that this is the right channel.
+  // Videos and Shorts tabs: many more uploads, with lengths.
+  const [xml, vpage, spage] = await Promise.all([
+    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`),
+    get(`https://www.youtube.com/@${c.handle}/videos?hl=en`),
+    get(`https://www.youtube.com/@${c.handle}/shorts?hl=en`),
+  ])
+  if (!xml) return []
   // Safety check: the feed must belong to the channel we expect, by name.
   const author = norm(pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/))
   const want = norm(c.name)
   if (!author || !(author.includes(want) || want.includes(author))) return []
-  const out: Video[] = []
+
+  const dates = new Map<string, string>()
   for (const entry of xml.split('<entry>').slice(1)) {
-    const vid = pick(entry, /<yt:videoId>([^<]+)<\/yt:videoId>/)
-    const title = pick(entry, /<title>([\s\S]*?)<\/title>/)
-    if (!vid || !title) continue
-    const lower = title.toLowerCase()
+    dates.set(pick(entry, /<yt:videoId>([^<]+)<\/yt:videoId>/), pick(entry, /<published>([^<]+)<\/published>/))
+  }
+  const raws = [...tabVideos(vpage || '').slice(0, PER_CHANNEL.videos), ...tabShorts(spage || '').slice(0, PER_CHANNEL.shorts)]
+
+  // Shorts have no date on the page: place them by their order (newest first) after the last known date.
+  const known = [...dates.values()].filter(Boolean).sort()
+  const floor = known.length ? new Date(known[0]).getTime() : Date.now()
+  let shortIndex = 0
+
+  const out: Video[] = []
+  for (const r of raws) {
+    const lower = r.title.toLowerCase()
     if (BLOCK_WORDS.some((w) => lower.includes(w))) continue
-    const seconds = lengths.get(vid)
-    if (!seconds || seconds < 60) continue
-    const views = Number(pick(entry, /<media:statistics views="(\d+)"/)) || 0
-    out.push({
-      id: vid,
-      title,
-      channel: c.name,
-      published: pick(entry, /<published>([^<]+)<\/published>/),
-      views,
-      seconds,
-      cats: categorize(title, c.cat),
-    })
+    if (!r.short && r.seconds < 60) continue
+    let published = dates.get(r.id) || (r.ago ? fromAgo(r.ago) : '')
+    if (!published) published = new Date(floor - ++shortIndex * 3 * 86400000).toISOString()
+    out.push({ id: r.id, title: r.title, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
   }
   return out
 }
