@@ -284,6 +284,17 @@ export async function GET(request: Request) {
     .filter((v) => (seen.has(v.id) ? false : (seen.add(v.id), true)))
     .sort((a, b) => b.published.localeCompare(a.published))
   const channelsOk = results.filter((r) => r.length).length
+  if (url.searchParams.has('summary')) {
+    // Grown-up check: how many videos per channel and category, plus a few sample titles.
+    const count = (f: (v: Video) => boolean) => videos.filter(f).length
+    const summary = {
+      total: videos.length,
+      shorts: count((v) => v.short),
+      perChannel: Object.fromEntries(CHANNELS.map((c, i) => [c.name, { videos: results[i].filter((v) => !v.short).length, shorts: results[i].filter((v) => v.short).length, sample: results[i].slice(0, 3).map((v) => `${v.short ? '[S] ' : ''}${v.title} (${v.seconds}s)`) }])),
+      perCategory: Object.fromEntries(Object.keys(CATEGORY_WORDS).map((k) => [k, count((v) => v.cats.includes(k))])),
+    }
+    return new Response(JSON.stringify(summary, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+  }
   const body = JSON.stringify({ updated: new Date().toISOString(), channels: channelsOk, videos })
   return new Response(body, {
     status: videos.length ? 200 : 503,
