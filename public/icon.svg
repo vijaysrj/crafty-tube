@@ -1,23 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFC93C"/>
-      <stop offset=".55" stop-color="#FF9A5A"/>
-      <stop offset="1" stop-color="#FF6FAE"/>
+      <stop offset="0" stop-color="#FFD23F"/>
+      <stop offset=".5" stop-color="#FF9A5A"/>
+      <stop offset="1" stop-color="#FF5FA8"/>
     </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="c"><rect width="512" height="512" rx="112"/></clipPath>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="420" cy="92" r="20" fill="#fff" opacity=".55"/>
-  <circle cx="86" cy="430" r="14" fill="#fff" opacity=".5"/>
+  <g clip-path="url(#c)">
+    <rect width="512" height="512" fill="url(#bg)"/>
+    <path d="M0 0h512v172C380 230 150 120 0 200z" fill="url(#shine)"/>
+  </g>
+  <g id="art">
+  <!-- sparkles -->
+  <path d="M424 70l9 24 24 9-24 9-9 24-9-24-24-9 24-9z" fill="#fff"/>
+  <path d="M84 396l6 16 16 6-16 6-6 16-6-16-16-6 16-6z" fill="#fff" opacity=".9"/>
+  <circle cx="452" cy="196" r="9" fill="#fff" opacity=".7"/>
   <!-- palette -->
-  <path d="M256 92c-98 0-170 70-170 156 0 84 64 150 142 150 30 0 40-18 40-34 0-20-16-26-16-44 0-18 14-30 34-30h38c50 0 82-34 82-80 0-70-64-118-150-118z"
+  <path d="M250 96c-98 0-170 70-170 156 0 84 64 150 142 150 30 0 40-18 40-34 0-20-16-26-16-44 0-18 14-30 34-30h38c50 0 82-34 82-80 0-70-64-118-150-118z"
         fill="#fff" stroke="#3B2A4A" stroke-width="16" stroke-linejoin="round"/>
-  <circle cx="176" cy="214" r="26" fill="#4EA8FF" stroke="#3B2A4A" stroke-width="8"/>
-  <circle cx="238" cy="160" r="26" fill="#3DD6B5" stroke="#3B2A4A" stroke-width="8"/>
-  <circle cx="314" cy="168" r="26" fill="#9B6BFF" stroke="#3B2A4A" stroke-width="8"/>
-  <circle cx="174" cy="296" r="26" fill="#FF6FAE" stroke="#3B2A4A" stroke-width="8"/>
+  <circle cx="170" cy="218" r="26" fill="#4EA8FF" stroke="#3B2A4A" stroke-width="8"/>
+  <circle cx="232" cy="164" r="26" fill="#3DD6B5" stroke="#3B2A4A" stroke-width="8"/>
+  <circle cx="308" cy="172" r="26" fill="#9B6BFF" stroke="#3B2A4A" stroke-width="8"/>
+  <circle cx="168" cy="300" r="26" fill="#FF6FAE" stroke="#3B2A4A" stroke-width="8"/>
+  <!-- brush -->
+  <g transform="rotate(38 300 250)">
+    <rect x="288" y="120" width="24" height="150" rx="12" fill="#FFC93C" stroke="#3B2A4A" stroke-width="8"/>
+    <rect x="284" y="262" width="32" height="26" rx="4" fill="#C9CED6" stroke="#3B2A4A" stroke-width="8"/>
+    <path d="M286 288h28c4 30-4 52-14 62-10-10-18-32-14-62z" fill="#FF6FAE" stroke="#3B2A4A" stroke-width="8" stroke-linejoin="round"/>
+  </g>
   <!-- play badge -->
-  <circle cx="362" cy="360" r="78" fill="#3B2A4A"/>
-  <circle cx="362" cy="360" r="66" fill="#E5484D"/>
-  <path d="M342 324v72l60-36z" fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"/>
+  <circle cx="370" cy="372" r="80" fill="#3B2A4A"/>
+  <circle cx="370" cy="372" r="67" fill="#E5484D"/>
+  <path d="M348 334v76l62-38z" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+</g>
 </svg>

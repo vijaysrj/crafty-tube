@@ -426,14 +426,13 @@ export default function App() {
 // ---------- pieces ----------
 function Header({ favCount, view, setView }: { favCount: number; view: View; setView: (v: View) => void }) {
   const install = useInstall()
-  if (TV) install.canShow = false
   const letters = 'Crafty'.split('')
   const colors = ['text-bubble', 'text-tang', 'text-sunny', 'text-mint', 'text-sky', 'text-grape']
   return (
-    <header className="flex items-center justify-between gap-3">
+    <header className="flex items-center justify-between gap-2">
       <button onClick={() => setView('browse')} className="flex items-center gap-2.5" aria-label="Crafty Tube home">
-        <img src="/icon.svg" alt="" className="h-11 w-11 rounded-2xl border-[3px] border-ink shadow-popSm sm:h-12 sm:w-12" />
-        <h1 className="text-[1.625rem] font-bold leading-none tracking-tight sm:text-3xl" style={{ WebkitTextStroke: '0px' }}>
+        <img src="/icon.svg" alt="" className="h-10 w-10 min-[400px]:h-11 min-[400px]:w-11 rounded-2xl border-[3px] border-ink shadow-popSm sm:h-12 sm:w-12" />
+        <h1 className="text-[1.375rem] min-[400px]:text-[1.625rem] font-bold leading-none tracking-tight sm:text-3xl" style={{ WebkitTextStroke: '0px' }}>
           {letters.map((l, i) => (
             <span key={i} className={colors[i]} style={{ textShadow: '2px 2px 0 #3B2A4A' }}>
               {l}
@@ -442,19 +441,21 @@ function Header({ favCount, view, setView }: { favCount: number; view: View; set
           <span className="ml-1.5 text-ink">Tube</span>
         </h1>
       </button>
-      <div className="flex items-center gap-2">
-        {install.canShow && (
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {install.show && (
           <button
-            onClick={install.prompt}
-            className="hidden items-center gap-1.5 rounded-full border-[3px] border-ink bg-sky px-4 py-2 font-semibold text-white shadow-popSm transition active:translate-y-0.5 sm:inline-flex"
+            onClick={install.start}
+            aria-label="Add Crafty Tube to your Home Screen"
+            className="inline-flex items-center gap-1.5 rounded-full border-[3px] border-ink bg-sky px-3 py-2 font-semibold text-white shadow-popSm transition active:translate-y-0.5 sm:px-4"
           >
-            📲 Add to Home Screen
+            <span className="text-lg">📲</span>
+            <span className="hidden sm:inline">Add to Home Screen</span>
           </button>
         )}
         <button
           onClick={() => setView(view === 'box' ? 'browse' : 'box')}
           aria-pressed={view === 'box'}
-          className={`inline-flex items-center gap-1.5 rounded-full border-[3px] border-ink px-4 py-2 font-semibold shadow-popSm transition active:translate-y-0.5 ${
+          className={`inline-flex items-center gap-1.5 rounded-full border-[3px] border-ink px-3 py-2 font-semibold shadow-popSm sm:px-4 transition active:translate-y-0.5 ${
             view === 'box' ? 'bg-bubble text-white' : 'bg-white'
           }`}
         >
@@ -464,16 +465,8 @@ function Header({ favCount, view, setView }: { favCount: number; view: View; set
           {view !== 'box' && favCount > 0 && <span className="rounded-full bg-bubble px-2 text-xs font-bold text-white">{favCount}</span>}
         </button>
       </div>
-      {install.canShow && (
-        <button
-          onClick={install.prompt}
-          className="fixed bottom-4 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border-[3px] border-ink bg-sky px-5 py-3 font-bold text-white shadow-pop sm:hidden"
-          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
-        >
-          📲 Add Crafty Tube to Home Screen
-        </button>
-      )}
-      {install.iosHint && !TV && <IosHint onClose={install.dismiss} />}
+      {install.show && <InstallHint onOpen={install.start} />}
+      {install.sheet && <InstallSheet onClose={install.close} />}
     </header>
   )
 }
@@ -790,59 +783,144 @@ function Footer({ updated }: { updated?: string }) {
 // ---------- install to home screen ----------
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 
+const isStandalone = () =>
+  window.matchMedia('(display-mode: standalone)').matches || !!(navigator as unknown as { standalone?: boolean }).standalone
+const platform = (): 'ios' | 'android' | 'desktop' => {
+  const ua = navigator.userAgent
+  if (/iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios'
+  if (/android/i.test(ua)) return 'android'
+  return 'desktop'
+}
+
 function useInstall() {
   const [evt, setEvt] = useState<BIPEvent | null>(null)
-  const [iosHint, setIosHint] = useState(false)
+  const [installed, setInstalled] = useState(isStandalone)
+  const [sheet, setSheet] = useState(false)
   useEffect(() => {
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone
-    if (standalone) return
+    if (installed) return
     const onPrompt = (e: Event) => {
       e.preventDefault()
       setEvt(e as BIPEvent)
     }
-    window.addEventListener('beforeinstallprompt', onPrompt)
-    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    let dismissed = false
-    try {
-      dismissed = localStorage.getItem('crafty:ios-hint') === 'no'
-    } catch {
-      /* ignore */
+    const onInstalled = () => {
+      setInstalled(true)
+      setSheet(false)
     }
-    if (ios && !dismissed) setTimeout(() => setIosHint(true), 2500)
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
-  }, [])
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [installed])
   return {
-    canShow: !!evt,
-    iosHint,
-    prompt: async () => {
-      if (!evt) return
+    // Shown everywhere except inside the installed app and on TVs.
+    show: !installed && !TV,
+    // Android/Chrome can install with one tap; everyone else gets the steps.
+    start: async () => {
+      if (!evt) return setSheet(true)
       await evt.prompt()
-      await evt.userChoice.catch(() => null)
+      const choice = await evt.userChoice.catch(() => null)
       setEvt(null)
+      if (choice?.outcome === 'accepted') setInstalled(true)
     },
-    dismiss: () => {
-      setIosHint(false)
-      try {
-        localStorage.setItem('crafty:ios-hint', 'no')
-      } catch {
-        /* ignore */
-      }
-    },
+    sheet,
+    close: () => setSheet(false),
   }
 }
 
-function IosHint({ onClose }: { onClose: () => void }) {
+function InstallSheet({ onClose }: { onClose: () => void }) {
+  const p = platform()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const steps =
+    p === 'ios'
+      ? [
+          ['⬆️', <>Tap the <b>Share</b> button (the square with an arrow). In Safari it’s at the bottom; in Chrome it’s at the top right.</>],
+          ['➕', <>Scroll down and tap <b>Add to Home Screen</b>.</>],
+          ['✅', <>Tap <b>Add</b>. The Crafty Tube icon appears on your Home Screen.</>],
+        ]
+      : p === 'android'
+        ? [
+            ['⋮', <>Tap the <b>three dots</b> menu at the top right of Chrome.</>],
+            ['📲', <>Tap <b>Add to Home screen</b> (it may say <b>Install app</b>).</>],
+            ['✅', <>Tap <b>Install</b> or <b>Add</b>. The Crafty Tube icon appears on your Home Screen.</>],
+          ]
+        : [
+            ['🖥️', <>In Chrome or Edge, click the <b>install icon</b> at the right end of the address bar, or open the menu and choose <b>Install Crafty Tube</b>.</>],
+            ['📱', <>On a phone or tablet, open <b>crafty-tube.vercel.app</b> and tap this button again for the steps.</>],
+          ]
   return (
-    <div className="pop-in fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-3xl border-[3px] border-ink bg-white p-4 shadow-pop" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="flex items-start gap-3">
-        <img src="/apple-touch-icon.png" alt="" className="h-12 w-12 rounded-xl border-2 border-ink" />
-        <div className="flex-1">
-          <p className="font-bold">Put Crafty Tube on your Home Screen!</p>
-          <p className="mt-0.5 text-sm text-ink/70">
-            Tap <b>Share</b> <span aria-hidden>⬆️</span> at the bottom, then <b>Add to Home Screen</b> <span aria-hidden>➕</span>.
-          </p>
+    <div className="fixed inset-0 z-50 grid items-end bg-ink/60 backdrop-blur-sm sm:place-items-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="Add Crafty Tube to your Home Screen">
+      <div
+        className="pop-in mx-auto w-full max-w-md rounded-t-[28px] border-[3px] border-ink bg-cream p-5 shadow-pop sm:rounded-[28px]"
+        style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 20px)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-4">
+          <img src="/apple-touch-icon.png" alt="Crafty Tube icon" className="h-16 w-16 rounded-2xl border-[3px] border-ink shadow-popSm" />
+          <div>
+            <p className="text-xl font-bold leading-tight">Put Crafty Tube on your Home Screen</p>
+            <p className="text-ink/70">It opens like an app, full screen, with this icon.</p>
+          </div>
         </div>
-        <button onClick={onClose} className="rounded-full bg-ink/10 px-3 py-1 text-sm font-semibold" aria-label="Close tip">
+        <ol className="mt-4 space-y-2.5">
+          {steps.map(([icon, text], i) => (
+            <li key={i} className="flex items-start gap-3 rounded-2xl border-2 border-ink/15 bg-white p-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sunny text-lg font-bold">{icon}</span>
+              <span className="pt-1">{text}</span>
+            </li>
+          ))}
+        </ol>
+        <button onClick={onClose} className="mt-4 w-full rounded-full border-[3px] border-ink bg-mint py-3 text-lg font-bold shadow-popSm active:translate-y-0.5">
+          Got it!
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// A one-time friendly tip on phones and tablets, pointing at the 📲 button.
+function InstallHint({ onOpen }: { onOpen: () => void }) {
+  const key = 'crafty:install-hint'
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (platform() === 'desktop') return
+    try {
+      if (localStorage.getItem(key) === 'no') return
+    } catch {
+      /* ignore */
+    }
+    const t = window.setTimeout(() => setOpen(true), 2500)
+    return () => window.clearTimeout(t)
+  }, [])
+  const hide = () => {
+    setOpen(false)
+    try {
+      localStorage.setItem(key, 'no')
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!open) return null
+  return (
+    <div className="pop-in fixed inset-x-3 bottom-3 z-40 mx-auto max-w-md rounded-3xl border-[3px] border-ink bg-white p-3 shadow-pop" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
+      <div className="flex items-center gap-3">
+        <img src="/apple-touch-icon.png" alt="" className="h-12 w-12 rounded-xl border-2 border-ink" />
+        <p className="flex-1 text-[0.95rem] font-bold leading-snug">Add Crafty Tube to your Home Screen!</p>
+        <button
+          onClick={() => {
+            hide()
+            onOpen()
+          }}
+          className="rounded-full border-[3px] border-ink bg-sky px-4 py-2 font-bold text-white"
+        >
+          Show me
+        </button>
+        <button onClick={hide} className="rounded-full bg-ink/10 px-3 py-2 text-sm font-semibold" aria-label="Close tip">
           ✕
         </button>
       </div>

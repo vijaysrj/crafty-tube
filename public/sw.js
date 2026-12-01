@@ -1,5 +1,5 @@
 // Crafty Tube service worker: makes the app installable and quick to open.
-const VERSION = 'crafty-v1'
+const VERSION = 'crafty-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/apple-touch-icon.png', '/fallback.json']
 
 self.addEventListener('install', (e) => {
