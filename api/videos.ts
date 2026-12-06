@@ -273,6 +273,22 @@ export async function GET(request: Request) {
     }
     return new Response(JSON.stringify(out, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
   }
+  const search = url.searchParams.get('search')
+  if (search) {
+    // Grown-up tool: which channels post videos for a search, to find new channels to check with ?probe=.
+    const page = (await get(`https://www.youtube.com/results?search_query=${encodeURIComponent(search)}&hl=en`)) || ''
+    const hits: Record<string, { handle: string; name: string; titles: string[] }> = {}
+    for (const chunk of page.split(/"(?:videoRenderer|reelItemRenderer|shortsLockupViewModel|lockupViewModel)":/).slice(1)) {
+      const handle = chunk.match(/"canonicalBaseUrl":"\/@([^"]+)"/)
+      const name = chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || chunk.match(/"longBylineText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/)
+      const title = chunk.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || chunk.match(/"accessibilityText":"((?:[^"\\]|\\.)*)"/)
+      if (!handle) continue
+      const h = decodeURIComponent(handle[1])
+      hits[h] ??= { handle: h, name: name ? unescapeJson(name[1]) : '', titles: [] }
+      if (title && hits[h].titles.length < 4) hits[h].titles.push(unescapeJson(title[1]))
+    }
+    return new Response(JSON.stringify({ bytes: page.length, channels: Object.values(hits) }, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+  }
   const probeList = url.searchParams.get('probe')
   if (probeList) {
     return new Response(JSON.stringify(await probe(probeList.split(',').map((h) => h.trim()).filter(Boolean)), null, 1), {
