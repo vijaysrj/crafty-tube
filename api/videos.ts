@@ -20,6 +20,16 @@ const CHANNELS: Channel[] = [
   { handle: 'OrigamiStation', name: 'Origami Station', cat: 'paper' },
   { handle: 'EasyOrigamiTutorial', name: 'Easy Origami Tutorial', cat: 'paper' },
   { handle: 'PaperCraftsForKids', name: 'paper.handskids', cat: 'paper' },
+  // Squishy makers: paper, tape and tissue squishies, filmed from above (hands only).
+  { handle: 'fofi_craft3', name: 'Fofi', cat: 'squishy' },
+  { handle: 'HerMillionCrafts', name: 'Her Million Crafts', cat: 'squishy' },
+  { handle: 'pogeun_paper', name: 'Pogeun paper', cat: 'squishy' },
+  { handle: 'kkapjjoo', name: 'KKAPJJOO', cat: 'squishy' },
+  { handle: 'Theeasyart', name: 'The Easy Art', cat: 'squishy' },
+  { handle: 'sonyaart22', name: 'Sonya Art 22', cat: 'squishy' },
+  { handle: 'Tushuartandcraft', name: 'Tushu art & craft', cat: 'squishy' },
+  { handle: 'Linitrinhdiy', name: 'Lini Trinh', cat: 'squishy' },
+  { handle: 'CraftTis', name: 'CraftTis', cat: 'squishy' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -27,7 +37,8 @@ const CATEGORY_WORDS: Record<string, string[]> = {
   drawing: ['draw', 'drawing', 'sketch', 'doodle', 'cartoon', 'how to draw', 'directed drawing'],
   painting: ['paint', 'painting', 'watercolor', 'watercolour', 'acrylic', 'gouache', 'colour', 'color', 'pastel', 'crayon', 'marker'],
   paper: ['origami', 'paper', 'fold', 'card', 'pop up', 'pop-up', 'kirigami', 'bookmark', 'envelope', 'quilling', 'collage'],
-  clay: ['clay', 'slime', 'play-doh', 'playdoh', 'playdough', 'dough', 'squishy', 'polymer', 'sculpt', 'air dry', 'salt dough'],
+  squishy: ['squishy', 'squishies', 'squish', 'fidget', 'needoh', 'nee doh', 'stress ball'],
+  clay: ['clay', 'slime', 'play-doh', 'playdoh', 'playdough', 'dough', 'polymer', 'sculpt', 'air dry', 'salt dough'],
   recycled: ['recycle', 'recycled', 'cardboard', 'bottle', 'toilet roll', 'toilet paper roll', 'egg carton', 'upcycle', 'jar', 'tin can', 'paper plate', 'cereal box'],
   yarn: ['sew', 'sewing', 'knit', 'crochet', 'yarn', 'felt', 'pom pom', 'pompom', 'embroider', 'bracelet', 'bead', 'jewelry', 'jewellery', 'weave', 'weaving', 'string'],
   holiday: ['christmas', 'xmas', 'santa', 'reindeer', 'snowman', 'snowflake', 'ornament', 'holiday', 'winter', 'diwali', 'halloween', 'easter', 'valentine', 'new year', 'thanksgiving', 'hanukkah', 'advent', 'gingerbread', 'mother\'s day', 'father\'s day'],
@@ -36,7 +47,7 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 // Anything matching these is left out, to keep the feed gentle.
 const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students',
   // Personality-led videos rather than how-to tutorials.
-  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here',
+  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'tested', 'tested them', 'blind bag', 'blind box', 'rate this', 'packaging', 'trading', 'orders', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here',
   // Long compilations invite binge watching.
   'collection', 'compilation', '1 hour', '60 minutes', 'non stop', 'nonstop']
 
@@ -125,6 +136,8 @@ function categorize(title: string, fallback: string): string[] {
   const cats = Object.entries(CATEGORY_WORDS)
     .filter(([, words]) => words.some((w) => t.includes(w)))
     .map(([k]) => k)
+    // "How to draw a squishy" is a drawing lesson, not a squishy to make.
+    .filter((k, _, all) => !(k === 'squishy' && (all.includes('drawing') || fallback === 'drawing')))
   if (!cats.length || (cats.length === 1 && cats[0] === 'holiday')) cats.unshift(fallback)
   return [...new Set(cats)]
 }
@@ -236,7 +249,7 @@ async function channelVideos(c: Channel): Promise<Video[]> {
     if (!published) published = new Date(floor - ++shortIndex * 3 * 86400000).toISOString()
     // Hashtags make titles noisy for kids; keep the words only.
     const clean = r.title.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s{2,}/g, ' ').replace(/[\s|,]+$/, '').trim()
-    out.push({ id: r.id, title: clean.length > 3 ? clean : `${c.cat === 'drawing' ? 'Drawing' : 'Paper craft'} idea`, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
+    out.push({ id: r.id, title: clean.length > 3 ? clean : `${c.cat === 'drawing' ? 'Drawing' : c.cat === 'squishy' ? 'Squishy' : 'Paper craft'} idea`, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
   }
   return out
 }

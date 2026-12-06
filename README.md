@@ -1,7 +1,7 @@
 # Crafty Tube 🎨
 
 Calm, safe art and craft tutorials for kids, from hand-picked "hands only" YouTube channels (you see the craft, not a presenter). No Shorts, no suggested videos.
-Drawing, painting, paper and origami, clay, recycled crafts, yarn and beads, and holiday crafts.
+Drawing, painting, paper and origami, squishies, clay, recycled crafts, yarn and beads, and holiday crafts.
 
 - **Live:** https://crafty-tube.vercel.app
 - Installable on phones and desktops (PWA): open it, then "Add to Home Screen".
