@@ -20,6 +20,16 @@ const CHANNELS: Channel[] = [
   { handle: 'OrigamiStation', name: 'Origami Station', cat: 'paper' },
   { handle: 'EasyOrigamiTutorial', name: 'Easy Origami Tutorial', cat: 'paper' },
   { handle: 'PaperCraftsForKids', name: 'paper.handskids', cat: 'paper' },
+  // Squishy makers: paper, tape and tissue squishies, filmed from above (hands only).
+  { handle: 'fofi_craft3', name: 'Fofi', cat: 'squishy' },
+  { handle: 'HerMillionCrafts', name: 'Her Million Crafts', cat: 'squishy' },
+  { handle: 'pogeun_paper', name: 'Pogeun paper', cat: 'squishy' },
+  { handle: 'kkapjjoo', name: 'KKAPJJOO', cat: 'squishy' },
+  { handle: 'Theeasyart', name: 'The Easy Art', cat: 'squishy' },
+  { handle: 'sonyaart22', name: 'Sonya Art 22', cat: 'squishy' },
+  { handle: 'Tushuartandcraft', name: 'Tushu art & craft', cat: 'squishy' },
+  { handle: 'Linitrinhdiy', name: 'Lini Trinh', cat: 'squishy' },
+  { handle: 'CraftTis', name: 'CraftTis', cat: 'squishy' },
 ]
 
 // Keywords that put a video into a category, matched against the title.
@@ -27,7 +37,8 @@ const CATEGORY_WORDS: Record<string, string[]> = {
   drawing: ['draw', 'drawing', 'sketch', 'doodle', 'cartoon', 'how to draw', 'directed drawing'],
   painting: ['paint', 'painting', 'watercolor', 'watercolour', 'acrylic', 'gouache', 'colour', 'color', 'pastel', 'crayon', 'marker'],
   paper: ['origami', 'paper', 'fold', 'card', 'pop up', 'pop-up', 'kirigami', 'bookmark', 'envelope', 'quilling', 'collage'],
-  clay: ['clay', 'slime', 'play-doh', 'playdoh', 'playdough', 'dough', 'squishy', 'polymer', 'sculpt', 'air dry', 'salt dough'],
+  squishy: ['squishy', 'squishies', 'squish', 'fidget', 'needoh', 'nee doh', 'stress ball'],
+  clay: ['clay', 'slime', 'play-doh', 'playdoh', 'playdough', 'dough', 'polymer', 'sculpt', 'air dry', 'salt dough'],
   recycled: ['recycle', 'recycled', 'cardboard', 'bottle', 'toilet roll', 'toilet paper roll', 'egg carton', 'upcycle', 'jar', 'tin can', 'paper plate', 'cereal box'],
   yarn: ['sew', 'sewing', 'knit', 'crochet', 'yarn', 'felt', 'pom pom', 'pompom', 'embroider', 'bracelet', 'bead', 'jewelry', 'jewellery', 'weave', 'weaving', 'string'],
   holiday: ['christmas', 'xmas', 'santa', 'reindeer', 'snowman', 'snowflake', 'ornament', 'holiday', 'winter', 'diwali', 'halloween', 'easter', 'valentine', 'new year', 'thanksgiving', 'hanukkah', 'advent', 'gingerbread', 'mother\'s day', 'father\'s day'],
@@ -36,7 +47,7 @@ const CATEGORY_WORDS: Record<string, string[]> = {
 // Anything matching these is left out, to keep the feed gentle.
 const BLOCK_WORDS = ['scary', 'horror', 'creepy', 'prank', 'blood', 'kill', 'gun', 'weapon', 'knife', 'zombie', 'demon', 'fight', 'sexy', 'kiss', 'dating', 'boyfriend', 'girlfriend', 'giveaway', 'sponsor', 'live stream', 'livestream', 'podcast', 'vlog', 'q&a', 'storytime', 'drama', 'haul', 'unbox', 'small business', 'smallbusiness', 'my shop', 'shop small', 'life chat', 'mystery', 'art teacher', 'students',
   // Personality-led videos rather than how-to tutorials.
-  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here',
+  'with me', 'flip through', 'flip-through', 'my first', 'i tried', 'trying', 'testing', 'challenge', 'react', ' vs ', 'battle', 'update', 'review', 'introducing', 'face reveal', 'tested', 'tested them', 'blind bag', 'blind box', 'rate this', 'packaging', 'trading', 'orders', 'day in the life', 'routine', 'behind the scenes', 'announcement', 'is here',
   // Long compilations invite binge watching.
   'collection', 'compilation', '1 hour', '60 minutes', 'non stop', 'nonstop']
 
@@ -125,6 +136,8 @@ function categorize(title: string, fallback: string): string[] {
   const cats = Object.entries(CATEGORY_WORDS)
     .filter(([, words]) => words.some((w) => t.includes(w)))
     .map(([k]) => k)
+    // "How to draw a squishy" is a drawing lesson, not a squishy to make.
+    .filter((k, _, all) => !(k === 'squishy' && (all.includes('drawing') || fallback === 'drawing')))
   if (!cats.length || (cats.length === 1 && cats[0] === 'holiday')) cats.unshift(fallback)
   return [...new Set(cats)]
 }
@@ -198,6 +211,15 @@ function tabShorts(html: string): Raw[] {
   return out
 }
 
+// The channel's display name, read from its page (og:title, or the metadata block, or <title>).
+function pageName(html: string): string {
+  const m =
+    html.match(/<meta property="og:title" content="([^"]*)"/) ||
+    html.match(/"channelMetadataRenderer":\{"title":"((?:[^"\\]|\\.)*)"/) ||
+    html.match(/<title>([^<]*?)(?: - YouTube)?<\/title>/)
+  return m ? decode(unescapeJson(m[1])).trim() : ''
+}
+
 const PER_CHANNEL = { videos: 30, shorts: 24 }
 
 async function channelVideos(c: Channel): Promise<Video[]> {
@@ -206,24 +228,28 @@ async function channelVideos(c: Channel): Promise<Video[]> {
   // RSS: exact dates and a check that this is the right channel.
   // Videos and Shorts tabs: many more uploads, with lengths.
   const [xml, vpage, spage] = await Promise.all([
-    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`),
+    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, 5000),
     get(`https://www.youtube.com/@${c.handle}/videos?hl=en`),
     get(`https://www.youtube.com/@${c.handle}/shorts?hl=en`),
   ])
-  if (!xml) return []
-  // Safety check: the feed must belong to the channel we expect, by name.
-  const author = norm(pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/))
+  // YouTube's RSS feeds sometimes stop answering (Dec 2026 they returned nothing for every
+  // channel and the app went blank), so the feed is a bonus: dates and names also come from the tabs.
+  if (!vpage && !spage && !xml) return []
+  // Safety check: the channel must be the one we expect, by name (from the feed, else the page).
+  const author = norm(xml ? pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/) : pageName(vpage || spage || ''))
   const want = norm(c.name)
-  if (!author || !(author.includes(want) || want.includes(author))) return []
+  if (author && !(author.includes(want) || want.includes(author))) return []
+  // No name anywhere: at least make sure the page is the channel id we resolved.
+  if (!author && !(vpage || spage || '').includes(id)) return []
 
   const dates = new Map<string, string>()
-  for (const entry of xml.split('<entry>').slice(1)) {
+  for (const entry of (xml || '').split('<entry>').slice(1)) {
     dates.set(pick(entry, /<yt:videoId>([^<]+)<\/yt:videoId>/), pick(entry, /<published>([^<]+)<\/published>/))
   }
   const raws = [...tabVideos(vpage || '').slice(0, PER_CHANNEL.videos), ...tabShorts(spage || '').slice(0, PER_CHANNEL.shorts)]
 
   // Shorts have no date on the page: place them by their order (newest first) after the last known date.
-  const known = [...dates.values()].filter(Boolean).sort()
+  const known = [...dates.values(), ...raws.map((r) => (r.ago ? fromAgo(r.ago) : ''))].filter(Boolean).sort()
   const floor = known.length ? new Date(known[0]).getTime() : Date.now()
   let shortIndex = 0
 
@@ -236,7 +262,7 @@ async function channelVideos(c: Channel): Promise<Video[]> {
     if (!published) published = new Date(floor - ++shortIndex * 3 * 86400000).toISOString()
     // Hashtags make titles noisy for kids; keep the words only.
     const clean = r.title.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s{2,}/g, ' ').replace(/[\s|,]+$/, '').trim()
-    out.push({ id: r.id, title: clean.length > 3 ? clean : `${c.cat === 'drawing' ? 'Drawing' : 'Paper craft'} idea`, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
+    out.push({ id: r.id, title: clean.length > 3 ? clean : `${c.cat === 'drawing' ? 'Drawing' : c.cat === 'squishy' ? 'Squishy' : 'Paper craft'} idea`, channel: c.name, published, views: r.views, seconds: r.seconds, short: r.short, cats: categorize(r.title, c.cat) })
   }
   return out
 }
@@ -254,7 +280,7 @@ async function probe(handles: string[]) {
       const titles = entries.slice(0, 8).map((e) => pick(e, /<title>([\s\S]*?)<\/title>/))
       const page = (await get(`https://www.youtube.com/@${handle}/videos?hl=en`)) || ''
       const durs = videoDurations(page)
-      return { handle, id, author, titles, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
+      return { handle, id, author, pageName: pageName(page), titles, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
     }),
   )
 }
@@ -272,6 +298,22 @@ export async function GET(request: Request) {
       out[tab] = i < 0 ? `not found (${page.length} bytes, reel=${page.indexOf('reelItemRenderer')})` : page.slice(i, i + 5000)
     }
     return new Response(JSON.stringify(out, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
+  }
+  const search = url.searchParams.get('search')
+  if (search) {
+    // Grown-up tool: which channels post videos for a search, to find new channels to check with ?probe=.
+    const page = (await get(`https://www.youtube.com/results?search_query=${encodeURIComponent(search)}&hl=en`)) || ''
+    const hits: Record<string, { handle: string; name: string; titles: string[] }> = {}
+    for (const chunk of page.split(/"(?:videoRenderer|reelItemRenderer|shortsLockupViewModel|lockupViewModel)":/).slice(1)) {
+      const handle = chunk.match(/"canonicalBaseUrl":"\/@([^"]+)"/)
+      const name = chunk.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || chunk.match(/"longBylineText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/)
+      const title = chunk.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/) || chunk.match(/"accessibilityText":"((?:[^"\\]|\\.)*)"/)
+      if (!handle) continue
+      const h = decodeURIComponent(handle[1])
+      hits[h] ??= { handle: h, name: name ? unescapeJson(name[1]) : '', titles: [] }
+      if (title && hits[h].titles.length < 4) hits[h].titles.push(unescapeJson(title[1]))
+    }
+    return new Response(JSON.stringify({ bytes: page.length, channels: Object.values(hits) }, null, 1), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
   }
   const probeList = url.searchParams.get('probe')
   if (probeList) {
