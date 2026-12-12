@@ -211,6 +211,15 @@ function tabShorts(html: string): Raw[] {
   return out
 }
 
+// The channel's display name, read from its page (og:title, or the metadata block, or <title>).
+function pageName(html: string): string {
+  const m =
+    html.match(/<meta property="og:title" content="([^"]*)"/) ||
+    html.match(/"channelMetadataRenderer":\{"title":"((?:[^"\\]|\\.)*)"/) ||
+    html.match(/<title>([^<]*?)(?: - YouTube)?<\/title>/)
+  return m ? decode(unescapeJson(m[1])).trim() : ''
+}
+
 const PER_CHANNEL = { videos: 30, shorts: 24 }
 
 async function channelVideos(c: Channel): Promise<Video[]> {
@@ -219,24 +228,28 @@ async function channelVideos(c: Channel): Promise<Video[]> {
   // RSS: exact dates and a check that this is the right channel.
   // Videos and Shorts tabs: many more uploads, with lengths.
   const [xml, vpage, spage] = await Promise.all([
-    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`),
+    get(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, 5000),
     get(`https://www.youtube.com/@${c.handle}/videos?hl=en`),
     get(`https://www.youtube.com/@${c.handle}/shorts?hl=en`),
   ])
-  if (!xml) return []
-  // Safety check: the feed must belong to the channel we expect, by name.
-  const author = norm(pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/))
+  // YouTube's RSS feeds sometimes stop answering (Dec 2026 they returned nothing for every
+  // channel and the app went blank), so the feed is a bonus: dates and names also come from the tabs.
+  if (!vpage && !spage && !xml) return []
+  // Safety check: the channel must be the one we expect, by name (from the feed, else the page).
+  const author = norm(xml ? pick(xml.split('<entry>')[0], /<name>([\s\S]*?)<\/name>/) : pageName(vpage || spage || ''))
   const want = norm(c.name)
-  if (!author || !(author.includes(want) || want.includes(author))) return []
+  if (author && !(author.includes(want) || want.includes(author))) return []
+  // No name anywhere: at least make sure the page is the channel id we resolved.
+  if (!author && !(vpage || spage || '').includes(id)) return []
 
   const dates = new Map<string, string>()
-  for (const entry of xml.split('<entry>').slice(1)) {
+  for (const entry of (xml || '').split('<entry>').slice(1)) {
     dates.set(pick(entry, /<yt:videoId>([^<]+)<\/yt:videoId>/), pick(entry, /<published>([^<]+)<\/published>/))
   }
   const raws = [...tabVideos(vpage || '').slice(0, PER_CHANNEL.videos), ...tabShorts(spage || '').slice(0, PER_CHANNEL.shorts)]
 
   // Shorts have no date on the page: place them by their order (newest first) after the last known date.
-  const known = [...dates.values()].filter(Boolean).sort()
+  const known = [...dates.values(), ...raws.map((r) => (r.ago ? fromAgo(r.ago) : ''))].filter(Boolean).sort()
   const floor = known.length ? new Date(known[0]).getTime() : Date.now()
   let shortIndex = 0
 
@@ -267,7 +280,7 @@ async function probe(handles: string[]) {
       const titles = entries.slice(0, 8).map((e) => pick(e, /<title>([\s\S]*?)<\/title>/))
       const page = (await get(`https://www.youtube.com/@${handle}/videos?hl=en`)) || ''
       const durs = videoDurations(page)
-      return { handle, id, author, titles, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
+      return { handle, id, author, pageName: pageName(page), titles, pageLen: page.length, durations: Object.fromEntries([...durs].slice(0, 4)) }
     }),
   )
 }
